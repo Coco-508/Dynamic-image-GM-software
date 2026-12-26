@@ -1,0 +1,751 @@
+﻿### Cahier des charges fonctionnel – Logiciel de gestion de campagne JDR et de génération d'illustrations
+
+
+### 1\. Présentation générale du logiciel
+
+
+L'objectif est de développer un logiciel Windows permettant à un maître du jeu (MJ) de centraliser la gestion de sa campagne de jeu de rôle et de générer, en temps réel, des illustrations correspondant aux événements qui se déroulent pendant une partie.
+
+
+Le logiciel repose sur deux fonctionnalités principales :
+
+
+* Gestion de campagne : organiser, stocker et consulter toutes les informations relatives à l'univers de jeu (personnages, lieux, quêtes, objets, factions, événements, etc.).
+
+
+* Affichage d'illustrations : composer une scène à partir des éléments enregistrés dans la campagne, demander à une intelligence artificielle de générer une illustration et l'afficher directement sur un second écran connecté à l'ordinateur.
+
+
+L'idée est de disposer d'un outil unique pendant une session de JDR : le MJ peut consulter ses notes sur son écran principal et afficher aux joueurs des illustrations sur un écran secondaire, sans avoir à utiliser plusieurs logiciels.
+
+
+### 1.1. Architecture générale
+
+
+### Interface principale
+
+
+Barre supérieure
+
+
+Sélection de campagne · Paramètres · Gestion des API
+
+
+Onglet 1
+
+
+Gestion de campagne :
+
+
+Personnages, lieux, quêtes, fiches, images et documents.
+
+
+Onglet 2
+
+
+Affichage d'illustrations :
+
+
+Sélection des éléments, description, génération IA et affichage secondaire.
+
+
+Base de données commune :
+
+
+Fiches · Images · Campagnes · Historique · Métadonnées
+
+
+API Gemini :
+
+
+Analyse et génération d'images
+
+
+Écran HDMI :
+
+
+Affichage des illustrations
+
+
+Les deux onglets doivent exploiter les mêmes données. Ainsi, une image ajoutée à la fiche d'un personnage dans le premier onglet devient immédiatement disponible dans le deuxième.
+
+
+### 2\. Onglet 1 – Gestion de campagne
+
+
+Cet onglet constitue la bibliothèque centrale de la campagne. Il doit permettre de créer une base de connaissances organisée, consultable et modifiable à tout moment.
+
+
+### 2.1. Organisation de l'interface
+
+
+L'interface se compose de trois zones principales :
+
+
+* Menu latéral gauche : navigation entre les catégories et leurs sous-catégories.
+
+
+* Zone centrale : affichage des fiches de la catégorie sélectionnée.
+
+
+* Panneau de détail : consultation ou modification de la fiche sélectionnée.
+
+
+Le menu latéral doit pouvoir être réduit pour laisser davantage de place au contenu.
+
+
+### 2.2. Gestion des catégories
+
+
+Le logiciel doit proposer plusieurs catégories initiales :
+
+
+| Catégorie   | Contenu possible                    |
+| ----------- | ----------------------------------- |
+| Personnages | PJ, PNJ, antagonistes, créatures    |
+| Lieux       | Villes, régions, bâtiments, donjons |
+| Quêtes      | Principales, secondaires, annexes   |
+| Objets      | Armes, équipements, artefacts       |
+| Factions    | Guildes, royaumes, organisations    |
+| Bestiaire   | Monstres, animaux, créatures        |
+| Événements  | Événements passés ou futurs         |
+
+
+Ces catégories sont des exemples de départ. Le MJ doit pouvoir créer ses propres catégories.
+
+
+### Fonctionnement de l'arborescence
+
+
+Chaque catégorie peut contenir des sous-catégories, elles-mêmes capables de contenir d'autres sous-catégories.
+
+
+Exemple :
+
+
+Personnages
+
+
+Joueurs
+
+
+PNJ
+
+
+Marchands
+
+
+Aldric, marchand itinérant
+
+
+Mirabel, apothicaire
+
+
+Antagonistes
+
+
+\+ Ajouter une catégorie ou sous-catégorie
+
+
+Pour chaque catégorie ou sous-catégorie, les actions suivantes doivent être disponibles :
+
+
+* Créer.
+
+
+* Renommer.
+
+
+* Supprimer.
+
+
+* Déplacer dans une autre catégorie.
+
+
+* Modifier l'ordre d'affichage.
+
+
+* Développer ou réduire l'arborescence.
+
+
+La suppression d'une catégorie contenant des fiches devra demander une confirmation et proposer de déplacer ou supprimer son contenu.
+
+
+### 2.3. Création et gestion des fiches
+
+
+Chaque fiche représente un élément de l'univers de jeu.
+
+
+Le système doit rester suffisamment flexible pour ne pas imposer un format prédéfini à toutes les catégories.
+
+
+### Informations d'une fiche
+
+
+Chaque fiche comprend :
+
+
+| Élément                | Fonctionnement                          |
+| ---------------------- | --------------------------------------- |
+| Titre                  | Nom du personnage, lieu, objet, etc.    |
+| Image principale       | Importation ou génération par IA        |
+| Texte descriptif       | Zone de texte libre                     |
+| Images supplémentaires | Galerie d'illustrations facultatives    |
+| Date de création       | Automatique                             |
+| Dernière modification  | Automatique                             |
+| Tags                   | Mots-clés pour faciliter les recherches |
+
+
+La zone de texte doit proposer des outils de mise en forme :
+
+
+* Un titre.
+
+
+* Liens internes vers d'autres fiches.
+
+
+* Possibilité d'insérer des images dans le texte.
+
+
+### Gestion des images
+
+
+Le logiciel doit permettre :
+
+
+* D'importer une image depuis l'ordinateur.
+
+
+* De remplacer une image existante.
+
+
+* De supprimer une image.
+
+
+* De conserver plusieurs images dans une même fiche.
+
+
+* De définir une image comme illustration principale.
+
+
+* De générer une image avec une API d'intelligence artificielle.
+
+
+Un point important : chaque fiche peut posséder plusieurs illustrations, mais une seule doit être définie comme image de référence.
+
+
+C'est cette image de référence qui sera utilisée automatiquement dans le deuxième onglet pour représenter le personnage ou le lieu.
+
+
+
+
+### 2.4. Recherche et navigation
+
+
+Pour faciliter l'utilisation pendant une partie, il faut prévoir :
+
+
+* Une recherche globale dans toutes les fiches.
+
+
+* Une recherche limitée à une catégorie.
+
+
+* Un tri alphabétique ou chronologique.
+
+
+* Des favoris pour accéder rapidement aux fiches importantes.
+
+
+* Un historique des dernières fiches consultées.
+
+
+Une fonction particulièrement utile serait la possibilité de relier les fiches entre elles.
+
+
+Par exemple, la fiche d'un personnage pourrait contenir des liens vers :
+
+
+* Son lieu de résidence.
+
+
+* Les quêtes auxquelles il participe.
+
+
+* Les objets qu'il possède.
+
+
+* Les autres personnages qu'il connaît.
+
+
+Cela permettrait de construire progressivement un véritable réseau d'informations sur la campagne.
+
+
+### 3\. Onglet 2 – Affichage d'illustrations
+
+
+C'est la fonctionnalité centrale du logiciel pendant les sessions de jeu.
+
+
+L'objectif est de permettre au MJ de créer rapidement une représentation visuelle d'une scène racontée aux joueurs, sans devoir quitter son interface de gestion.
+
+
+### 3.1. Organisation de l'interface
+
+
+L'interface pourrait être organisée en quatre zones :
+
+
+* Sélection des personnages : choix des personnages qui apparaîtront dans l'illustration.
+
+
+* Sélection du lieu : choix du décor dans lequel se déroule la scène.
+
+
+* Description de la scène : saisie ou dictée de la situation.
+
+
+* Prévisualisation et génération : visualisation du résultat avant ou pendant son affichage sur le deuxième écran.
+
+
+### 3.2. Sélection des personnages
+
+
+Le logiciel récupère automatiquement les personnages enregistrés dans le premier onglet.
+
+
+Il affiche leurs images de référence sous forme de vignettes.
+
+
+Le fonctionnement doit être le suivant :
+
+
+* Les personnages sont présentés sous forme de galerie.
+
+
+* Une case à cocher permet de sélectionner ou désélectionner chaque personnage.
+
+
+* Il est possible de sélectionner plusieurs personnages simultanément.
+
+
+* Une recherche permet de retrouver rapidement un personnage. Le mettre en favori le fait apparaître dans les premiers
+
+
+* Les images proviennent directement des fiches du premier onglet.
+
+
+### Gestion des personnages sans image
+
+
+Si un personnage ne possède pas d'image de référence, le logiciel doit afficher une vignette neutre et proposer de lui ajouter une illustration.
+
+
+Il est préférable de ne pas autoriser silencieusement la génération avec une référence manquante : le MJ doit savoir quels personnages ne disposent pas d'une image.
+
+
+### 3.3. Sélection du lieu
+
+
+Le principe est identique à celui des personnages.
+
+
+Le MJ peut sélectionner un lieu parmi ceux enregistrés dans sa campagne.
+
+
+Le MJ doit pouvoir :
+
+
+* Sélectionner un lieu.
+
+
+* Ne sélectionner aucun lieu.
+
+
+* Rechercher un lieu.
+
+
+* Consulter les différentes illustrations disponibles pour un lieu.
+
+
+Une seule illustration de référence du lieu devrait être utilisée par défaut, mais le logiciel pourrait permettre d'en choisir une autre.
+
+
+### 3.4. Description de la scène
+
+
+Cette partie permet de décrire ce que le MJ souhaite représenter.
+
+
+Elle doit comprendre deux méthodes de saisie.
+
+
+A. Saisie textuelle
+
+
+Une grande zone de texte permet d'écrire librement la description de la scène..
+
+
+B. Dictée vocale
+
+
+Un bouton d'enregistrement permet au MJ de dicter directement sa description.
+
+
+Fonctionnement :
+
+
+* Le MJ clique sur le bouton du microphone.
+
+
+* Il dicte sa description.
+
+
+* Le logiciel transforme la parole en texte.
+
+
+* Le texte apparaît dans la zone de description.
+
+
+* Le MJ peut le modifier avant de lancer la génération.
+
+
+La reconnaissance vocale pourrait être réalisée avec un système de transcription compatible avec Windows ou avec une API externe.
+
+
+Il faut distinguer la transcription vocale de la génération d'images : elles constituent deux fonctionnalités indépendantes.
+
+
+### 3.5. Préparation et génération de l'illustration
+
+
+Une fois les éléments sélectionnés, le logiciel doit construire automatiquement une requête destinée à l'API Gemini.
+
+
+Cette requête comprend trois sources d'informations :
+
+
+1\. Images de référence
+
+
+Portraits des personnages et illustration du lieu.
+
+
+2\. Description de la scène
+
+
+Texte écrit ou dicté par le MJ.
+
+
+API de génération d'images Gemini
+
+
+Interprétation des références et génération de l'illustration.
+
+
+Illustration générée
+
+
+### Point technique important : conservation de l'apparence des personnages
+
+
+L'un des principaux défis de cette fonctionnalité sera de conserver l'identité visuelle des personnages entre les différentes illustrations.
+
+
+Il ne suffit pas de demander à l'IA de générer une scène avec deux personnages : elle doit également utiliser les images de référence pour reproduire leurs caractéristiques.
+
+
+Pour améliorer ce résultat, le logiciel doit :
+
+
+* Envoyer les images de référence originales à l'API.
+
+
+* Associer chaque image à un nom et à une description précise.
+
+
+* Décrire explicitement les personnages présents dans la scène.
+
+
+* Demander de conserver leurs caractéristiques physiques, vêtements et attributs distinctifs.
+
+
+* Éviter de mélanger les caractéristiques de plusieurs personnages.
+
+
+Il faut néanmoins prévoir que la génération d'images par IA n'assure pas une reproduction parfaitement identique à chaque tentative. Le MJ doit donc pouvoir régénérer une illustration si le résultat ne lui convient pas.
+
+
+Le modèle et ses paramètres devront être configurables en fonction des capacités réellement disponibles dans l'API Gemini utilisée.
+
+
+### 4\. Affichage sur un deuxième écran
+
+
+Cette fonctionnalité doit être indépendante de l'interface principale.
+
+
+Le MJ utilise son écran d'ordinateur pour gérer la campagne et commander les générations. Les joueurs voient uniquement les illustrations sur un écran secondaire connecté en HDMI.
+
+
+### 4.1. Fonctionnement
+
+
+Le logiciel doit détecter les écrans connectés à l'ordinateur et permettre au MJ de choisir celui qui servira à afficher les illustrations.
+
+
+Une fois l'écran sélectionné :
+
+
+* Le logiciel ouvre une fenêtre dédiée sur cet écran.
+
+
+* Cette fenêtre passe en plein écran.
+
+
+* L'illustration générée y est affichée.
+
+
+* À chaque nouvelle génération validée, l'image est remplacée par la nouvelle.
+
+
+L'affichage doit être totalement indépendant de l'interface de commande.
+
+
+Cela signifie que le MJ peut continuer à naviguer dans ses fiches, modifier des descriptions ou sélectionner d'autres personnages sans que les joueurs voient ces opérations.
+
+
+### 4.2. Interface d'affichage destinée aux joueurs
+
+
+L'écran secondaire doit avoir une interface minimaliste.
+
+
+Fonctionnalités souhaitées :
+
+
+* Affichage de l'illustration en plein écran.
+
+
+* Conservation des proportions de l'image.
+
+
+* Adaptation automatique à la résolution de l'écran.
+
+
+* Possibilité de masquer tous les contrôles.
+
+
+* Possibilité de revenir à l'illustration précédente.
+
+
+* Possibilité d'afficher une image importée manuellement.
+
+
+Un mode diaporama pourrait également être ajouté ultérieurement.
+
+
+### 4.3. Gestion des générations
+
+
+Il faut distinguer deux actions :
+
+
+* Générer : demander une nouvelle illustration à l'IA.
+
+
+* Afficher : envoyer une illustration existante vers l'écran secondaire.
+
+
+Cette distinction est importante : elle permet au MJ de préparer plusieurs images à l'avance sans nécessairement les afficher immédiatement aux joueurs.
+
+
+Le MJ peut donc générer une illustration, la vérifier sur son écran principal, puis décider de l'afficher.
+
+
+### 5\. Historique des illustrations
+
+
+Toutes les illustrations générées doivent être enregistrées automatiquement.
+
+
+L'objectif est de constituer une bibliothèque visuelle de la campagne, consultable même après plusieurs sessions.
+
+
+### 5.1. Présentation de l'historique
+
+
+Chaque illustration doit être enregistrée avec les informations suivantes :
+
+
+* Image générée.
+
+
+* Date et heure de génération.
+
+
+* Description de la scène.
+
+
+* Personnages utilisés.
+
+
+* Lieu utilisé.
+
+
+* Paramètres de génération.
+
+
+* Identifiant du modèle utilisé.
+
+
+Il serait intéressant de proposer un classement automatique par date et par session de jeu.
+
+
+### 5.2. Actions disponibles sur une illustration
+
+
+Lorsqu'une illustration est sélectionnée dans l'historique, plusieurs actions sont possible
+
+
+Génération d'illustrations
+Un système qui utilise les personnages, les lieux et les descriptions du MJ pour créer des scènes illustrées cohérentes.
+Affichage indépendant
+Un deuxième écran dédié aux joueurs, piloté depuis l'ordinateur du MJ.
+Historique permanent
+Une bibliothèque qui conserve les illustrations produites pendant toutes les sessions.
+
+
+6. Gestion des fichiers et des données
+Cette partie est importante pour garantir que le logiciel reste utilisable sur le long terme.
+Je recommande une architecture locale : les données de campagne sont enregistrées directement sur le PC, sans dépendre d'un serveur externe.
+6.1. Organisation des fichiers
+Une organisation possible serait :
+
+
+Logiciel_JDR/
+│
+├── Campaigns/
+│   │
+│   ├── Campagne_Eldoria/
+│   │   ├── campaign.db
+│   │   │
+│   │   ├── Characters/
+│   │   ├── Locations/
+│   │   ├── Quests/
+│   │   ├── Items/
+│   │   ├── Factions/
+│   │   │
+│   │   └── Illustrations/
+│   │       ├── Generated/
+│   │       └── Imported/
+│   │
+│   └── Campagne_Secondaire/
+│
+├── Settings/
+│   └── settings.json
+│
+└── Backups/
+
+
+La base de données conserve les informations textuelles, les relations entre fiches et les références vers les images.
+Les images elles-mêmes sont stockées sous forme de fichiers indépendants.
+Cette organisation présente plusieurs avantages :
+Les campagnes sont indépendantes.
+Les images sont facilement accessibles.
+Les sauvegardes sont simples.
+Les campagnes peuvent être copiées sur un autre ordinateur.
+La taille de la base de données reste raisonnable.
+
+
+7. Gestion des API et paramètres
+Le logiciel devra disposer d'un menu de configuration accessible depuis la barre supérieure.
+API Gemini
+Il permettra de renseigner :
+La clé API.
+Le modèle utilisé.
+Les paramètres de génération.
+Les éventuelles limites de génération.
+La clé API doit être stockée de manière sécurisée dans Windows, et non directement dans les fichiers de campagne.
+
+
+Il faut également prévoir une gestion des erreurs :
+Clé API invalide.
+Absence de connexion Internet.
+Limite de requêtes atteinte.
+Erreur de génération.
+Réponse invalide.
+Délai d'attente dépassé.
+Une barre de progression ou un indicateur d'état permettra au MJ de savoir si une génération est en cours.
+Autres paramètres
+Le menu devra aussi contenir :
+Choix de l'écran secondaire.
+Résolution et comportement de l'affichage.
+Dossier de stockage des campagnes.
+Gestion des sauvegardes.
+Préférences d'interface.
+Paramètres de reconnaissance vocale.
+
+
+9. Architecture technique recommandée
+Compte tenu des fonctionnalités demandées, je recommande de partir sur une application de bureau multiplateforme, même si Windows constitue la cible principale.
+Composant Technologie proposée Rôle
+Langage principal Python Logique du logiciel
+Interface PySide6 / Qt Interface graphique
+Base de données SQLite Stockage des campagnes
+Gestion des images Pillow Manipulation et affichage
+API IA API Gemini Génération d'illustrations
+Reconnaissance vocale API ou moteur local Transcription
+Gestion des écrans Qt / API système Affichage secondaire
+Stockage Système de fichiers local Images et documents
+
+
+Fonctionnement général des différents modules
+
+
+
+
+flowchart TD
+    A["Application Python / PySide6"]
+    A --> B["Gestion de campagne"]
+    A --> C["Gestion des illustrations"]
+    A --> D["Paramètres"]
+
+
+    B --> E["SQLite"]
+    B --> F["Gestion des fichiers"]
+    C --> E
+    C --> F
+
+
+    C --> G["Construction de la requête"]
+    G --> H["API Gemini"]
+    H --> I["Image générée"]
+    I --> F
+    I --> J["Fenêtre écran secondaire"]
+
+
+    D --> K["Clé API / Configuration"]
+    D --> L["Gestion des écrans"]
+
+
+11. Priorisation du développement
+Il serait préférable de développer le logiciel progressivement, en séparant les fonctionnalités indispensables des améliorations futures.
+Version Fonctionnalités
+V1 – Fondations Interface, campagnes, catégories, sous-catégories, fiches et importation d'images
+V2 – Génération IA API Gemini, sélection des personnages et lieux, description textuelle, génération
+V3 – Affichage Détection des écrans, affichage HDMI, plein écran et prévisualisation
+V4 – Historique Galerie, téléchargement, favoris, régénération et classement
+V5 – Améliorations Dictée vocale, liens entre fiches, variantes d'images et carte interactive
+
+
+Un point technique mérite une attention particulière : l'API Gemini doit être vérifiée pour le modèle précis choisi. Il faut notamment s'assurer qu'il accepte plusieurs images de référence dans une même requête et qu'il dispose bien de capacités de génération d'images. La génération d'images et la conservation de l'identité visuelle des personnages devront être testées dès la V2, car elles constituent le principal risque fonctionnel du projet.
+
+
+12. Synthèse du fonctionnement attendu
+Le logiciel doit finalement fonctionner comme un outil de préparation et d'animation de parties de JDR
+
+
+Ma recommandation concernant la conception : il faut construire le logiciel autour d'une base de données commune et d'un système de fiches entièrement personnalisable. Le deuxième onglet ne doit pas constituer un système indépendant : il doit simplement exploiter les données, les images et les relations créées dans le premier. C'est ce choix architectural qui permettra ensuite d'ajouter facilement de nouvelles fonctionnalités sans devoir reconstruire le logiciel.
