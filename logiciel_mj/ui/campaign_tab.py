@@ -1,5 +1,7 @@
 """Onglet 1 : catégories, liste des fiches et panneau de détail."""
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
@@ -17,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.campaign import Campaign, CampaignError
+from ..core.gemini import GeminiSettings
 from .category_tree import CategoryTree
 from .entry_panel import EntryPanel
 from .pixmaps import thumbnail
@@ -25,11 +28,11 @@ ID_ROLE = Qt.ItemDataRole.UserRole
 
 
 class CampaignTab(QWidget):
-    def __init__(self, campaign: Campaign):
+    def __init__(self, campaign: Campaign, settings: Callable[[], GeminiSettings]):
         super().__init__()
         self._campaign = campaign
         self.categories = CategoryTree(campaign)
-        self.panel = EntryPanel(campaign)
+        self.panel = EntryPanel(campaign, settings)
 
         toggle = QPushButton("☰", checkable=True, checked=True, toolTip="Afficher les catégories")
         toggle.setFixedWidth(32)

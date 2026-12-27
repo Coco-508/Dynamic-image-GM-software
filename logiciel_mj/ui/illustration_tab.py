@@ -29,7 +29,8 @@ from ..core.gemini import GeminiSettings
 from ..core.scene import Scene, Subject, Variant
 from .background import BackgroundCall
 from .dictation import DictationButton
-from .entry_picker import EntryPicker
+from .entry_image_picker import EntryImagePicker
+from .entry_picker import EntryPicker, ImagePicker
 from .image_view import ImageView
 from .pixmaps import read_pixmap, thumbnail
 from .player_display import DisplayControls, PlayerDisplay
@@ -56,7 +57,8 @@ class IllustrationTab(QWidget):
         empty = "Aucune fiche. Ajoutez-en dans la catégorie « {} » de l'onglet Gestion de campagne."
         self.characters = EntryPicker("Personnages", empty.format("Personnages"))
         self.locations = EntryPicker("Lieu (facultatif)", empty.format("Lieux"), exclusive=True)
-        for picker in (self.characters, self.locations):
+        self.others = ImagePicker("Autres (facultatif)", "Aucune image dans les autres catégories.")
+        for picker in (self.characters, self.locations, self.others):
             picker.entryRequested.connect(self.entryRequested)
         self.locations.changed.connect(self._show_location_images)
         self.location_images = QListWidget()
@@ -77,7 +79,9 @@ class IllustrationTab(QWidget):
         self.dictation.transcribed.connect(self._insert_dictation)
         self.dictation.message.connect(self.status_message)
         self.dictation.apiRequested.connect(self.apiRequested)
-        choose = QPushButton("Choisir une image…")
+        self.entry_image_button = QPushButton("Image d'une fiche…")
+        self.entry_image_button.clicked.connect(self.choose_entry_image)
+        choose = QPushButton("Choisir un fichier…")
         choose.clicked.connect(self.choose_image)
         folder = QPushButton("Ouvrir le dossier")
         folder.clicked.connect(self._open_folder)
@@ -91,16 +95,22 @@ class IllustrationTab(QWidget):
 
         choices = QSplitter(Qt.Orientation.Vertical)
         choices.addWidget(self.characters)
-        choices.addWidget(self.locations)
+        extras = QSplitter()
+        extras.addWidget(self.locations)
+        extras.addWidget(self.others)
+        extras.setSizes([300, 300])
+        choices.addWidget(extras)
         right = QGroupBox("Scène")
         right_layout = QVBoxLayout(right)
         right_layout.addWidget(self.description)
         buttons = QHBoxLayout()
         buttons.addWidget(self.dictation)
         buttons.addWidget(self.generate_button, stretch=1)
-        buttons.addWidget(choose)
-        buttons.addWidget(folder)
         right_layout.addLayout(buttons)
+        sources = QHBoxLayout()
+        for button in (self.entry_image_button, choose, folder):
+            sources.addWidget(button)
+        right_layout.addLayout(sources)
         right_layout.addWidget(self.progress)
         right_layout.addWidget(self.status)
         right_layout.addWidget(self.preview, stretch=1)
@@ -108,7 +118,7 @@ class IllustrationTab(QWidget):
         splitter = QSplitter()
         splitter.addWidget(choices)
         splitter.addWidget(right)
-        splitter.setSizes([520, 660])
+        splitter.setSizes([600, 580])
         QVBoxLayout(self).addWidget(splitter)
         self.refresh()
 
@@ -120,6 +130,7 @@ class IllustrationTab(QWidget):
         self._shown_location = None  # ses images ont pu changer
         self.characters.set_entries(self._campaign.entries_with_role("character"))
         self.locations.set_entries(self._campaign.entries_with_role("location"))
+        self.others.set_images(self._campaign.other_images())
 
     def scene(self) -> Scene:
         characters = tuple(self._subject(i) for i in self.characters.checked_ids())
@@ -128,7 +139,12 @@ class IllustrationTab(QWidget):
         if location and chosen:
             path = chosen.data(PATH_ROLE)
             location = Subject(location.entry_id, location.title, location.appearance, path)
-        return Scene(self.description.toPlainText().strip(), characters, location)
+        # Titre et image seulement : la zone « Apparence » de ces fiches n'est pas visible du MJ.
+        others = tuple(
+            Subject(entry_id, self._campaign.entry(entry_id).title, "", path)
+            for entry_id, path in self.others.checked_images()
+        )
+        return Scene(self.description.toPlainText().strip(), characters, location, others=others)
 
     def _subject(self, entry_id: int) -> Subject:
         entry = self._campaign.entry(entry_id)
@@ -192,6 +208,7 @@ class IllustrationTab(QWidget):
             tuple(subject(s) for s in illustration.characters),
             subject(illustration.location) if illustration.location else None,
             Variant(illustration.id, illustration.path, instruction),
+            tuple(subject(s) for s in illustration.others),
         )
         same_format = {"aspect_ratio": illustration.aspect_ratio, "image_size": illustration.image_size}
         self._start(scene, replace(self._settings(), **same_format))
@@ -215,7 +232,8 @@ class IllustrationTab(QWidget):
         self._job.start(call)
 
     def _names(self) -> list[str]:
-        ids = [*self.characters.checked_ids(), *self.locations.checked_ids()]
+        pickers = (self.characters, self.locations, self.others)
+        ids = dict.fromkeys(i for picker in pickers for i in picker.checked_ids())
         return [self._campaign.entry(i).title for i in ids]
 
     def set_description(self, text: str) -> None:
@@ -285,6 +303,7 @@ class IllustrationTab(QWidget):
         self.set_description(illustration.description)
         self.characters.set_checked({s.entry_id for s in illustration.characters})
         self.locations.set_checked({location.entry_id} if location else set())
+        self.others.set_checked_files({s.image for s in illustration.others if s.image})
         if location and location.image:
             for row in range(self.location_images.count()):
                 item = self.location_images.item(row)
@@ -293,9 +312,11 @@ class IllustrationTab(QWidget):
         checked = {*self.characters.checked_ids(), *self.locations.checked_ids()}
         subjects = [*illustration.characters, *([location] if location else [])]
         missing = [s.title for s in subjects if s.entry_id not in checked]
+        found = {path.name for _, path in self.others.checked_images()}
+        missing += dict.fromkeys(s.title for s in illustration.others if s.image not in found)
         message = "Scène reprise. Modifiez-la si besoin, puis cliquez sur « Générer »."
         if missing:
-            message += "\nFiches introuvables : " + ", ".join(missing) + "."
+            message += "\nFiches ou images introuvables : " + ", ".join(missing) + "."
         if not self.busy:
             self.status.setText(message)
         return True
@@ -312,12 +333,20 @@ class IllustrationTab(QWidget):
             self._show_preview(Path(file))
             self.status.setText(f"Aperçu : {Path(file).name}")
 
-    def _show_preview(self, path: Path) -> None:
+    def choose_entry_image(self) -> None:
+        """Met en aperçu n'importe quelle image d'une fiche, quelle que soit sa catégorie."""
+        dialog = EntryImagePicker(self._campaign, self)
+        if dialog.exec() and (selected := dialog.selected()):
+            path, title = selected
+            self._show_preview(path, title)
+            self.status.setText(f"Aperçu : image de la fiche « {title} »")
+
+    def _show_preview(self, path: Path, label: str = "") -> None:
         pixmap = read_pixmap(path, 2048)
         if pixmap is None:
             raise CampaignError(f"« {path.name} » n'est pas une image lisible.")
         self.preview.show_pixmap(pixmap)
-        self.controls.set_image(path)
+        self.controls.set_image(path, label)
 
     def _open_folder(self) -> None:
         folder = self._campaign.illustrations_folder

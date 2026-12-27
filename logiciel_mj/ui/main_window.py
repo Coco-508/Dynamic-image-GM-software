@@ -83,7 +83,9 @@ class MainWindow(QMainWindow):
             self._library.save_settings({**settings, GEMINI: asdict(dialog.settings())})
 
     def _is_generating(self) -> bool:
-        return self.illustration_tab is not None and self.illustration_tab.busy
+        return self._campaign is not None and (
+            self.illustration_tab.busy or self.campaign_tab.panel.busy
+        )
 
     def _ensure_idle(self) -> None:
         if self._is_generating():
@@ -127,9 +129,11 @@ class MainWindow(QMainWindow):
             self.setCentralWidget(welcome)
             return
         self.setWindowTitle(f"{campaign.name} – Logiciel MJ")
-        self.campaign_tab = CampaignTab(campaign)
+        self.campaign_tab = CampaignTab(campaign, self.gemini_settings)
+        self.campaign_tab.panel.apiRequested.connect(self.edit_api)
         self.illustration_tab = IllustrationTab(campaign, self.gemini_settings, self.display)
         self.illustration_tab.apiRequested.connect(self.edit_api)
+        self.campaign_tab.panel.imageGenerated.connect(self.illustration_tab.refresh)
         self.illustration_tab.entryRequested.connect(self._open_entry)
         self.illustration_tab.saved.connect(self._illustration_saved)
         self.history_tab = HistoryTab(campaign, self.display)
@@ -160,7 +164,7 @@ class MainWindow(QMainWindow):
 
     def _create_variant(self, illustration: Illustration) -> None:
         self.illustration_tab.request_variant(illustration)
-        if self._is_generating():
+        if self.illustration_tab.busy:
             self.centralWidget().setCurrentWidget(self.illustration_tab)
 
     def _open_entry(self, entry_id: int) -> None:

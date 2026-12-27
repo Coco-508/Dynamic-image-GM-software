@@ -91,6 +91,7 @@ class PlayerDisplay(QObject):
         self.window = PlayerWindow()
         self.window.visibilityChanged.connect(self.changed)
         self._history: list[Path] = []
+        self._labels: dict[Path, str] = {}  # noms montrés au MJ
         self._black = False
         self._lost_screen = False
         app = QGuiApplication.instance()
@@ -154,7 +155,8 @@ class PlayerDisplay(QObject):
     def can_go_back(self) -> bool:
         return self.is_open and len(self._history) > 1
 
-    def show(self, path: Path) -> None:
+    def show(self, path: Path, label: str = "") -> None:
+        self._labels[path] = label or path.name
         repeated = self._history[-1:] == [path]
         self._display(self._history if repeated else [*self._history, path])
 
@@ -206,7 +208,7 @@ class PlayerDisplay(QObject):
             return "Rien n'est affiché aux joueurs."
         if self._black:
             return "Les joueurs voient un écran noir."
-        return f"Les joueurs voient : {self._history[-1].name}"
+        return f"Les joueurs voient : {self._labels[self._history[-1]]}"
 
 
 class DisplayControls(QGroupBox):
@@ -216,6 +218,7 @@ class DisplayControls(QGroupBox):
         super().__init__("Écran des joueurs")
         self._display = display
         self._image: Path | None = None
+        self._label = ""
         self.screen_box = QComboBox()
         self.screen_box.activated.connect(self._select_screen)
         self.show_button = QPushButton("Afficher aux joueurs")
@@ -240,9 +243,9 @@ class DisplayControls(QGroupBox):
         display.changed.connect(self.refresh)
         self.refresh()
 
-    def set_image(self, path: Path | None) -> None:
+    def set_image(self, path: Path | None, label: str = "") -> None:
         """Image de l'aperçu, celle que « Afficher aux joueurs » enverra."""
-        self._image = path
+        self._image, self._label = path, label
         self.refresh()
 
     def refresh(self) -> None:
@@ -273,7 +276,7 @@ class DisplayControls(QGroupBox):
             answer = QMessageBox.question(self, "Même écran", question)
             if answer != QMessageBox.StandardButton.Yes:
                 return
-        self._display.show(self._image)
+        self._display.show(self._image, self._label)
 
     def _previous(self) -> None:
         self._display.previous()

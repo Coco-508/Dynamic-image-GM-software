@@ -1,5 +1,7 @@
 """Panneau de détail : édition d'une fiche, enregistrée automatiquement."""
 
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
@@ -20,8 +22,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..core import credentials, gemini, scene as scenes
 from ..core.campaign import Campaign, CampaignError, Entry
+from ..core.gemini import GeminiSettings
+from .background import BackgroundCall
 from .category_tree import choose_category
+from .entry_image_dialog import EntryImageDialog
 from .link_dialog import LinkDialog
 from .pixmaps import thumbnail
 
@@ -33,10 +39,17 @@ class EntryPanel(QWidget):
     changed = Signal(int)  # titre ou image de référence modifiés
     entryRequested = Signal(int)  # lien suivi vers une autre fiche
     structureChanged = Signal()  # fiche déplacée ou supprimée
+    apiRequested = Signal()
+    imageGenerated = Signal()
 
-    def __init__(self, campaign: Campaign):
+    def __init__(self, campaign: Campaign, settings: Callable[[], GeminiSettings]):
         super().__init__()
         self._campaign = campaign
+        self._settings = settings
+        self._generating: Entry | None = None  # pas forcément la fiche affichée
+        self._call = BackgroundCall(self)
+        self._call.succeeded.connect(self._generated)
+        self._call.failed.connect(self._generation_failed)
         self._entry: Entry | None = None
         self._dirty = False
         self._timer = QTimer(self, singleShot=True, interval=AUTOSAVE_MS)
@@ -49,7 +62,7 @@ class EntryPanel(QWidget):
             tabChangesFocus=True,
         )
         self.appearance.setFixedHeight(64)
-        self.body = QPlainTextEdit(placeholderText="Notes du MJ (jamais envoyées à Gemini)…")
+        self.body = QPlainTextEdit(placeholderText="Notes du MJ (jamais envoyées à Gemini sans votre accord)…")
         for signal in (
             self.title.textEdited,
             self.tags.textEdited,
@@ -84,11 +97,18 @@ class EntryPanel(QWidget):
         self._unlink = QPushButton("Délier", enabled=False)
         self._unlink.clicked.connect(self._remove_link)
 
-        add_image = QPushButton("Importer des images…")
+        add_image = QPushButton("Importer…")
         add_image.clicked.connect(self._choose_images)
-        self._reference = QPushButton("Définir comme référence")
+        self.generate_button = QPushButton("Générer…")
+        self.generate_button.setToolTip("Créer une image de cette fiche avec Gemini")
+        self.generate_button.clicked.connect(self.generate_image)
+        self.image_status = QLabel(wordWrap=True)
+        self.image_status.hide()
+        self._reference = QPushButton("Choisir comme ★")
+        self._reference.setToolTip("Définir comme image de référence")
         self._reference.clicked.connect(self._set_reference)
-        self._remove = QPushButton("Supprimer l'image")
+        self._remove = QPushButton("Retirer")
+        self._remove.setToolTip("Supprimer l'image sélectionnée")
         self._remove.clicked.connect(self._delete_image)
         move = QPushButton("Déplacer la fiche…")
         move.clicked.connect(self._move_entry)
@@ -105,7 +125,8 @@ class EntryPanel(QWidget):
         layout.addLayout(form)
         layout.addWidget(self._preview)
         layout.addWidget(self.gallery)
-        layout.addLayout(self._row(add_image, self._reference, self._remove))
+        layout.addLayout(self._row(add_image, self.generate_button, self._reference, self._remove))
+        layout.addWidget(self.image_status)
         layout.addWidget(self.body, stretch=1)
         link_buttons = QVBoxLayout()
         link_buttons.addWidget(self.link_button)
@@ -140,7 +161,7 @@ class EntryPanel(QWidget):
             field.blockSignals(True)
             field.setPlainText(text)
             field.blockSignals(False)
-        # Personnages et lieux seulement : les autres fiches ne vont jamais à Gemini.
+        # Seuls les personnages et les lieux entrent dans les scènes.
         illustrated = self._entry is not None and self._entry.role is not None
         self._form.setRowVisible(self.favorite, illustrated)
         self._form.setRowVisible(self.appearance, illustrated)
@@ -233,6 +254,63 @@ class EntryPanel(QWidget):
             self._campaign.delete_image(self.gallery.currentItem().data(ID_ROLE))
             self._images_changed()
 
+    # --- Génération ---
+
+    @property
+    def busy(self) -> bool:
+        return self._generating is not None
+
+    def generate_image(self) -> None:
+        self.flush()
+        api_key = credentials.read_key()
+        if api_key is None:
+            self._show_status("Enregistrez d'abord votre clé API Gemini, puis relancez.")
+            self.apiRequested.emit()
+            return
+        entry = self._entry
+        dialog = EntryImageDialog(entry, self)
+        if self.busy or not dialog.exec():
+            return
+        category = next(c.name for c in self._campaign.categories() if c.id == entry.category_id)
+        parts = scenes.build_entry_input(
+            entry.title, category, entry.role, dialog.text.toPlainText()
+        )
+        # 1K suffit pour une référence, et coûte moins cher.
+        settings = replace(
+            self._settings(), aspect_ratio=dialog.ratio.currentText(), image_size="1K"
+        )
+        self._generating = entry
+        self.generate_button.setEnabled(False)
+        self._show_status(f"Génération de l'image de « {entry.title} »…")
+        self._call.start(lambda: gemini.generate(api_key, settings, parts))
+
+    def _generated(self, image: gemini.GeneratedImage) -> None:
+        entry = self._finish_generation()
+        try:
+            self._campaign.add_generated_image(entry.id, image)
+        except CampaignError as error:
+            self._show_status(str(error))
+            return
+        self._show_status(f"Image ajoutée à la fiche « {entry.title} ».")
+        if self._entry is not None and self._entry.id == entry.id:
+            self._images_changed()
+        else:
+            self.changed.emit(entry.id)
+        self.imageGenerated.emit()
+
+    def _generation_failed(self, message: str) -> None:
+        entry = self._finish_generation()
+        self._show_status(f"« {entry.title} » : {message}")
+
+    def _finish_generation(self) -> Entry:
+        entry, self._generating = self._generating, None
+        self.generate_button.setEnabled(True)
+        return entry
+
+    def _show_status(self, text: str) -> None:
+        self.image_status.setText(text)
+        self.image_status.show()
+
     # --- Liens ---
 
     def _show_links(self) -> None:
@@ -267,6 +345,8 @@ class EntryPanel(QWidget):
             self.structureChanged.emit()
 
     def _delete_entry(self) -> None:
+        if self.busy and self._generating.id == self._entry.id:
+            raise CampaignError("Attendez la fin de la génération de l'image de cette fiche.")
         if self._confirm(f"Supprimer définitivement « {self._entry.title} » et ses images ?"):
             self._timer.stop()
             self._dirty = False

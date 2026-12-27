@@ -183,11 +183,13 @@ class HistoryTab(QWidget):
     def _describe(self, illustration: Illustration, missing: bool) -> str:
         characters = ", ".join(s.title for s in illustration.characters) or "aucun"
         location = illustration.location.title if illustration.location else "aucun"
+        others = ", ".join(dict.fromkeys(s.title for s in illustration.others))
         lines = [
             illustration.description,
             "",
             f"Personnages : {characters}",
             f"Lieu : {location}",
+            *([f"Autres : {others}"] if others else []),
             f"Générée le {illustration.created_at:%d/%m/%Y à %H:%M}",
             f"{illustration.model} · {illustration.aspect_ratio} · {illustration.image_size}",
         ]

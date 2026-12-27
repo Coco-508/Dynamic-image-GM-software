@@ -1,15 +1,18 @@
-"""Galerie de fiches à cocher, avec recherche (personnages ou lieu)."""
+"""Galeries à cocher, avec recherche : fiches (personnages, lieu) ou images (autres)."""
+
+from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QGroupBox, QLabel, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout
 
-from ..core.campaign import EntrySummary
+from ..core.campaign import EntrySummary, OtherImage
 from ..core.database import normalize
 from .pixmaps import thumbnail
 
 ID_ROLE = Qt.ItemDataRole.UserRole
-TITLE_ROLE = ID_ROLE + 1
+SEARCH_ROLE = ID_ROLE + 1
+PATH_ROLE = ID_ROLE + 2
 
 
 class EntryPicker(QGroupBox):
@@ -61,7 +64,7 @@ class EntryPicker(QGroupBox):
                 label = f"(sans image)\n{label}"  # en tête : un nom long est tronqué à la fin
             item = QListWidgetItem(QIcon(thumbnail(entry.reference, 80)), label)
             item.setData(ID_ROLE, entry.id)
-            item.setData(TITLE_ROLE, entry.title)
+            item.setData(SEARCH_ROLE, entry.title)
             state = Qt.CheckState.Checked if entry.id in checked else Qt.CheckState.Unchecked
             item.setCheckState(state)
             self.list.addItem(item)
@@ -76,7 +79,7 @@ class EntryPicker(QGroupBox):
     def _filter(self) -> None:
         words = normalize(self.search.text()).split()
         for item in self._items():
-            title = normalize(item.data(TITLE_ROLE))
+            title = normalize(item.data(SEARCH_ROLE))
             item.setHidden(not all(word in title for word in words))
 
     def _item_changed(self, changed: QListWidgetItem) -> None:
@@ -88,3 +91,41 @@ class EntryPicker(QGroupBox):
             self.list.blockSignals(False)
             self.list.viewport().update()
         self.changed.emit()
+
+
+class ImagePicker(EntryPicker):
+    """Même galerie, mais chaque image se coche séparément : une fiche peut en avoir plusieurs."""
+
+    def checked_images(self) -> list[tuple[int, Path]]:
+        """Fiche et fichier de chaque image cochée, y compris celles que la recherche masque."""
+        return [
+            (i.data(ID_ROLE), i.data(PATH_ROLE))
+            for i in self._items()
+            if i.checkState() == Qt.CheckState.Checked
+        ]
+
+    def set_checked_files(self, names: set[str]) -> None:
+        self.list.blockSignals(True)
+        for item in self._items():
+            checked = item.data(PATH_ROLE).name in names
+            item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+        self.list.blockSignals(False)
+        self.changed.emit()
+
+    def set_images(self, images: list[OtherImage]) -> None:
+        """Remplace la galerie en conservant les images cochées."""
+        checked = {path.name for _, path in self.checked_images()}
+        self.list.blockSignals(True)
+        self.list.clear()
+        for image in images:
+            item = QListWidgetItem(QIcon(thumbnail(image.path, 80)), image.title)
+            item.setData(ID_ROLE, image.entry_id)
+            item.setData(SEARCH_ROLE, f"{image.title} {image.category}")
+            item.setData(PATH_ROLE, image.path)
+            item.setToolTip(f"{image.title} ({image.category})\nDouble-cliquez pour ouvrir la fiche.")
+            item.setCheckState(Qt.CheckState.Unchecked)
+            self.list.addItem(item)
+        self.list.blockSignals(False)
+        self._empty.setVisible(not images)
+        self._filter()
+        self.set_checked_files(checked)

@@ -1,9 +1,8 @@
 """Une campagne ouverte : seul point d'accès à sa base et à ses images."""
 
-import shutil
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -49,6 +48,16 @@ class EntrySummary:
     title: str
     reference: Path | None
     favorite: bool
+
+
+@dataclass(frozen=True)
+class OtherImage:
+    """Image d'une fiche qui n'est ni un personnage ni un lieu."""
+
+    entry_id: int
+    title: str
+    category: str
+    path: Path
 
 
 @dataclass(frozen=True)
@@ -100,6 +109,7 @@ class Illustration:
     characters: list[IllustrationSubject]
     location: IllustrationSubject | None
     parent_id: int | None = None  # illustration dont celle-ci est une variante
+    others: list[IllustrationSubject] = field(default_factory=list)  # une entrée par image
 
 
 def _required(text: str, label: str) -> str:
@@ -262,6 +272,22 @@ class Campaign:
             "e.favorite DESC, norm(e.title), e.id",
         )
 
+    def other_images(self) -> list[OtherImage]:
+        """Toutes les images des fiches hors personnages et lieux (sous-catégories comprises)."""
+        rows = self._db.execute(
+            """WITH RECURSIVE sub(id) AS (
+                   SELECT id FROM category WHERE role IN ('character', 'location')
+                   UNION SELECT c.id FROM category c JOIN sub ON c.parent_id = sub.id
+               )
+               SELECT e.id, e.title, c.name, i.filename FROM image i
+               JOIN entry e ON e.id = i.entry_id JOIN category c ON c.id = e.category_id
+               WHERE e.category_id NOT IN (SELECT id FROM sub)
+               ORDER BY norm(e.title), e.id, i.is_reference DESC, i.id"""
+        )
+        return [
+            OtherImage(r["id"], r["title"], r["name"], self._images / r["filename"]) for r in rows
+        ]
+
     def _summaries(self, condition: str, params: list, order: str) -> list[EntrySummary]:
         rows = self._db.execute(
             f"""SELECT e.id, e.title, e.favorite, i.filename FROM entry e
@@ -402,9 +428,16 @@ class Campaign:
             raise CampaignError(f"« {source.name} » n'est pas une image lisible.") from error
         if suffix is None:
             raise CampaignError(f"« {source.name} » : seuls PNG, JPEG et WebP sont acceptés.")
+        return self._store_image(entry_id, source.read_bytes(), suffix)
+
+    def add_generated_image(self, entry_id: int, image: "GeneratedImage") -> int:
+        self.entry(entry_id)  # refuse une fiche supprimée entre-temps
+        return self._store_image(entry_id, image.data, image.suffix)
+
+    def _store_image(self, entry_id: int, data: bytes, suffix: str) -> int:
         target = self._images / f"{uuid.uuid4().hex}{suffix}"
         try:
-            shutil.copyfile(source, target)
+            target.write_bytes(data)
             with self._db:
                 image_id = self._db.execute(
                     """INSERT INTO image (entry_id, filename, is_reference) VALUES (?1, ?2,
@@ -451,6 +484,7 @@ class Campaign:
         subjects = [("character", s) for s in scene.characters]
         if scene.location:
             subjects.append(("location", scene.location))
+        subjects += [("other", s) for s in scene.others]
         try:
             target.write_bytes(image.data)
             with self._db:
@@ -480,12 +514,14 @@ class Campaign:
         """Toutes les illustrations, de la plus récente à la plus ancienne."""
         characters: dict[int, list[IllustrationSubject]] = {}
         locations: dict[int, IllustrationSubject] = {}
+        others: dict[int, list[IllustrationSubject]] = {}
         for row in self._db.execute("SELECT * FROM illustration_entry ORDER BY rowid"):
             subject = IllustrationSubject(row["entry_id"], row["title"], row["image"])
             if row["role"] == "location":
                 locations[row["illustration_id"]] = subject
             else:
-                characters.setdefault(row["illustration_id"], []).append(subject)
+                group = others if row["role"] == "other" else characters
+                group.setdefault(row["illustration_id"], []).append(subject)
         rows = self._db.execute("SELECT * FROM illustration ORDER BY created_at DESC, id DESC")
         return [
             Illustration(
@@ -500,6 +536,7 @@ class Campaign:
                 characters=characters.get(r["id"], []),
                 location=locations.get(r["id"]),
                 parent_id=r["parent_id"],
+                others=others.get(r["id"], []),
             )
             for r in rows
         ]

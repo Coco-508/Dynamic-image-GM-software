@@ -20,13 +20,15 @@ RULES = """Consignes :
 cheveux, vêtements et attributs distinctifs.
 - Ne mélange jamais les caractéristiques de deux personnages et n'en représente aucun deux fois.
 - Reprends l'architecture et l'ambiance de l'image du lieu, mais pas les personnes qui y figurent.
+- Reproduis fidèlement chaque autre élément d'après ses images de référence (forme, matières, \
+couleurs) et intègre-le à l'endroit que la scène indique.
 - Compose une seule image cohérente ; n'aligne pas les images de référence côte à côte.
 - N'ajoute ni texte, ni légende, ni bordure."""
 
 
 @dataclass(frozen=True)
 class Subject:
-    """Un personnage ou un lieu de la scène, avec l'image choisie pour le représenter."""
+    """Un personnage, un lieu ou un autre élément de la scène, avec l'image choisie pour le représenter."""
 
     entry_id: int | None
     title: str
@@ -49,9 +51,10 @@ class Scene:
     characters: tuple[Subject, ...] = ()
     location: Subject | None = None
     variant: Variant | None = None
+    others: tuple[Subject, ...] = ()  # une entrée par image, donc parfois plusieurs par fiche
 
     def subjects(self) -> list[Subject]:
-        return [*self.characters, *([self.location] if self.location else [])]
+        return [*self.characters, *([self.location] if self.location else []), *self.others]
 
     def without_image(self) -> list[Subject]:
         return [s for s in self.subjects() if s.image is None]
@@ -77,12 +80,29 @@ def build_input(scene: Scene) -> list[dict]:
             parts += _subject_parts("Personnage", character, shrink)
         if scene.location:
             parts += _subject_parts("Lieu", scene.location, shrink)
+        parts += _other_parts(scene.others, shrink)
     except OSError as error:
         raise CampaignError(f"Image de référence illisible : {error}") from error
     names = ", ".join(c.title for c in scene.characters)
     present = f"Personnages présents dans la scène : {names}.\n\n" if names else ""
     parts.append(_text(f"{present}Scène à illustrer :\n{scene.description.strip()}\n\n{RULES}"))
     return parts
+
+
+def build_entry_input(title: str, category: str, role: str | None, text: str) -> list[dict]:
+    """Requête pour l'image d'une seule fiche ; `text` a été relu par le MJ."""
+    if not text.strip():
+        raise CampaignError("Décrivez ce que l'image doit montrer.")
+    framing = {
+        "character": "Montre ce personnage seul, en entier et bien visible, sur un fond sobre.",
+        "location": "Montre ce lieu dans son ensemble, sans personnage au premier plan.",
+    }.get(role, "Montre ce sujet seul et bien visible, sur un fond sobre.")
+    return [
+        _text(
+            f"Crée une illustration de jeu de rôle pour « {title} » (catégorie : {category}).\n"
+            f"Description : {text.strip()}\n\n{framing} N'ajoute ni texte, ni légende, ni bordure."
+        )
+    ]
 
 
 def _variant_input(variant: Variant) -> list[dict]:
@@ -122,6 +142,21 @@ def _subject_parts(kind: str, subject: Subject, shrink: bool) -> list[dict]:
     parts = [_text("\n".join(lines))]
     if subject.image:
         parts.append(_image_part(subject.image, shrink))
+    return parts
+
+
+def _other_parts(others: tuple[Subject, ...], shrink: bool) -> list[dict]:
+    """Regroupe les images d'une même fiche, sinon Gemini dessinerait l'élément plusieurs fois."""
+    groups: dict[int | None, list[Subject]] = {}
+    for other in others:
+        groups.setdefault(other.entry_id, []).append(other)
+    parts = []
+    for group in groups.values():
+        source = "image de référence ci-après"
+        if len(group) > 1:
+            source = f"{len(group)} images de référence du même élément ci-après"
+        parts.append(_text(f"Autre élément « {group[0].title} » ({source})."))
+        parts += [_image_part(other.image, shrink) for other in group]
     return parts
 
 
